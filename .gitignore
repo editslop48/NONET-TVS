@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Generated audio and trained voices
+*.wav
+*.nonet
+demo_out/
+
+# OS / editor
+.DS_Store
+*.swp
