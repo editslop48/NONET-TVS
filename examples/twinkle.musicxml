@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list>
+    <score-part id="P1"><part-name>Voice</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>4</divisions>
+        <key><fifths>0</fifths></key>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>104</per-minute></metronome></direction-type><sound tempo="104"/></direction>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>6</duration>
+        <voice>1</voice><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>Twin</text></lyric>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>kle</text></lyric>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>6</duration>
+        <voice>1</voice><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>twin</text></lyric>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>kle</text></lyric>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>6</duration>
+        <voice>1</voice><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>lit</text></lyric>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>tle</text></lyric>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>8</duration>
+        <voice>1</voice><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>star</text></lyric>
+      </note>
+      <note>
+        <pitch><step>F</step><octave>4</octave></pitch>
+        <duration>6</duration>
+        <voice>1</voice><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>How</text></lyric>
+      </note>
+      <note>
+        <pitch><step>F</step><octave>4</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>I</text></lyric>
+      </note>
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>6</duration>
+        <voice>1</voice><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>won</text></lyric>
+      </note>
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>der</text></lyric>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>6</duration>
+        <voice>1</voice><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>what</text></lyric>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>you</text></lyric>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>8</duration>
+        <voice>1</voice><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>are</text></lyric>
+      </note>
+    </measure>
+  </part>
+</score-partwise>

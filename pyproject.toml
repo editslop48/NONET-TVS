@@ -1,0 +1,77 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nonet-tvs"
+version = "0.1.0"
+description = "NONET-TVS — No Neural Network, Trainable Vocal Synthesizer. A deterministic classical HMM/GMM singing voice synthesis engine."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "NONET-TVS contributors" }]
+keywords = ["speech-synthesis", "singing-synthesis", "hmm", "world-vocoder", "mlpg", "dsp"]
+classifiers = [
+    "Topic :: Multimedia :: Sound/Audio :: Analysis",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Programming Language :: Python :: 3",
+]
+
+# Core dependencies: pure DSP / numerical only. Deliberately NO deep-learning stack.
+dependencies = [
+    "numpy>=1.23",
+    "scipy>=1.9",
+    "soundfile>=0.12",
+    "typer>=0.9",
+]
+
+[project.optional-dependencies]
+# Optional high-resolution analysis backends. NONET works without them using its
+# own built-in numpy source-filter vocoder (see nonet/dsp/backends/numpy_backend.py).
+world = ["pyworld>=0.3.4", "pysptk>=0.2.2"]
+musicxml = ["music21>=8.0"]
+all = ["pyworld>=0.3.4", "pysptk>=0.2.2", "music21>=8.0"]
+dev = ["pytest>=7.0", "pytest-cov>=4.0", "ruff>=0.1", "mypy>=1.0"]
+
+[project.scripts]
+nonet = "nonet.cli:app"
+
+[project.urls]
+Homepage = "https://github.com/editslop48/NONET-TVS"
+
+[tool.setuptools]
+packages = ["nonet", "nonet.dsp", "nonet.dsp.backends", "nonet.alignment", "nonet.model", "nonet.autopitch", "nonet.score"]
+
+[tool.setuptools.package-data]
+nonet = ["data/*.dict", "data/*.txt", "data/*.npz", "data/LICENSE*", "data/CMUDICT_LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    "slow: end-to-end tests that train a model (slower than 5s)",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py39"
+
+[tool.ruff.lint]
+# Deliberately modest: the code is written with `from __future__ import
+# annotations` and typing.List/Optional for Python 3.9 compatibility, so the
+# UP00x "modernise the annotation" family is noise here.
+select = ["E", "F", "W", "I", "B", "RUF100"]
+ignore = [
+    "E501",   # line length is enforced by the formatter, not the linter
+    "B008",   # typer requires calls in argument defaults
+    "B905",   # zip(strict=) is 3.10+
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011"]
+
+[tool.mypy]
+python_version = "3.9"
+ignore_missing_imports = true
+warn_unused_ignores = false
