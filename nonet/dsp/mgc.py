@@ -133,7 +133,7 @@ class MGCTransform:
         return np.ascontiguousarray(cep[:, : self.dim])
 
     def analyze_from_logspec(self, logspec: np.ndarray) -> np.ndarray:
-        """Same as :meth:`analyze` but from a pre-computed log spectrum."""
+        """Same as :meth:`analyze` but from a pre-computed **log power** spectrum."""
         warped = logspec[:, self._an_idx0] * (1.0 - self._an_w) + \
             logspec[:, self._an_idx1] * self._an_w
         cep = np.fft.irfft(warped.real, n=self.n_fft, axis=1)
@@ -153,14 +153,25 @@ class MGCTransform:
         return np.fft.rfft(full, axis=1).real
 
     def synthesize_logspec(self, mgc: np.ndarray) -> np.ndarray:
-        """MGC -> physical-frame log magnitude spectrum ``(n_frames, n_bins)``."""
+        """MGC -> physical-frame **log power** spectrum ``(n_frames, n_bins)``.
+
+        This is the exact inverse of :meth:`analyze`, which fits *power*
+        spectra, so the result is in units of log|X|^2 (nats), not log|X|.
+        Convert with ``0.5 * synthesize_logspec(...)`` when an amplitude
+        response is wanted — see :meth:`magnitude`.
+        """
         warped = self.warped_logspec(mgc)
         return warped[:, self._sy_idx0] * (1.0 - self._sy_w) + \
             warped[:, self._sy_idx1] * self._sy_w
 
     def magnitude(self, mgc: np.ndarray) -> np.ndarray:
-        """MGC -> linear magnitude envelope ``(n_frames, n_bins)``."""
-        return np.exp(self.synthesize_logspec(mgc))
+        """MGC -> linear **magnitude** envelope ``(n_frames, n_bins)``.
+
+        The cepstrum models log power, so the amplitude response is
+        ``exp(log_power / 2)``.  Using ``exp(log_power)`` here would apply
+        every spectral feature twice and turn a dark vowel into a buzz.
+        """
+        return np.exp(0.5 * self.synthesize_logspec(mgc))
 
     # -- utility -----------------------------------------------------------
     def formant_shift(self, mgc: np.ndarray, factor: float) -> np.ndarray:

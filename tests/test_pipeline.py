@@ -35,6 +35,7 @@ from nonet.dsp.backends.numpy_backend import NumpyVocoder
 from nonet.dsp.mgc import MGCTransform, allpass_warp
 from nonet.dsp.pitch import estimate_f0
 from nonet.dsp.postfilter import gv_postfilter
+from nonet.dsp.stft import stft
 from nonet.dsp.synth_voice import MockSingerConfig, synth_demo_take
 from nonet.model.decision_tree import build_default_questions
 from nonet.model.mlpg import mlpg_solve
@@ -164,6 +165,58 @@ def test_vocoder_preserves_vowel_loudness():
     levels = [vowel(2.7, 1.9, 1.1), vowel(2.3, 1.4, 0.5), vowel(2.0, 0.9, 0.2)]
     assert min(levels) > 0.0
     assert max(levels) / min(levels) < 4.0
+
+
+def test_mgc_models_log_power_so_the_amplitude_is_the_square_root():
+    """The cepstrum is fitted to log *power* spectra, so the amplitude response
+    of the filter is ``exp(log_power / 2)``.
+
+    Regression test for the "wasp" bug: exponentiating the cepstrum directly
+    applies every spectral slope twice, which flattened all formant structure
+    and turned a dark vowel into a bright, formant-less buzz.  This pins the
+    gain convention rather than trying to fit a slope (a slope fit on the
+    warped axis is dominated by the DC term and is not a reliable probe).
+    """
+    transform = MGCTransform(SR, 2048, alpha=0.42, order=60)
+    rng = np.random.default_rng(0)
+    log_power = rng.normal(0.0, 2.0, size=(3, transform.n_bins))
+    mgc = transform.analyze_from_logspec(log_power)
+
+    fitted = transform.synthesize_logspec(mgc)     # what the model stores
+    amp = transform.magnitude(mgc)                 # what the vocoder filters by
+    np.testing.assert_allclose(
+        amp, np.exp(0.5 * fitted), rtol=1e-10,
+        err_msg="magnitude() must be exp(log_power / 2), not exp(log_power)",
+    )
+    # And the amplitude is the square root of the modelled power, so the two
+    # differ by exactly a square on every bin.
+    np.testing.assert_allclose(amp * amp, np.exp(fitted), rtol=1e-8)
+
+
+def test_vocoder_does_not_add_high_frequency_hiss():
+    """Rendered audio must not be brighter than the envelope that made it.
+
+    The other half of the wasp bug (a dynamic-range clamp) injected formant-less
+    energy above 3 kHz.  A dark source must stay dark.
+    """
+    vocoder = NumpyVocoder(SR, order=60, alpha=0.42)
+    n = 300
+    f0 = np.full(n, 300.0)
+    base = np.zeros(61)
+    base[0] = -2.5
+    base[1] = 2.4
+    mgc = np.tile(base, (n, 1))
+    bap = np.tile(np.array([-15.0, -14.0, -10.0, -2.0, -2.0]), (n, 1))
+    audio = vocoder.synthesize(f0, mgc, bap)
+    spec = np.abs(stft(audio, 2048, vocoder.hop)) ** 2
+    mean = spec.mean(axis=0)
+    freqs = np.fft.rfftfreq(2048, 1.0 / SR)
+    high = mean[freqs >= 3000.0].sum()
+    total = mean.sum()
+    assert high / max(total, 1e-30) < 0.10, (
+        f"{100 * high / total:.1f}% of the energy is above 3 kHz — that is "
+        "hiss, not a voice"
+    )
 
 
 def test_formant_shift_and_breathiness_behave_monotonically():
@@ -312,6 +365,42 @@ def test_synthesis_renders_the_melody(trained_voice):
     for midi in wanted:
         target = 440.0 * 2.0 ** ((midi - 69) / 12.0)
         assert np.min(np.abs(track - target)) < target * 0.05
+
+
+def test_sung_note_is_not_a_bare_fundamental(trained_voice):
+    """Singing above the take's register must still excite the harmonics.
+
+    Regression test for the "wasp" timbre: the trained envelope encodes formant
+    *positions*, so sung an octave above the recording almost every harmonic
+    lands in a formant valley and the fundamental collects nearly all the
+    energy — a thin, reedy, buzzing tone.  Harmonic-balance compensation must
+    put a meaningful share of the energy back into the harmonics.
+    """
+    from nonet.dsp.stft import stft as _stft
+    from nonet.score.musicxml import build_score_from_notes
+
+    model = trained_voice[0]
+    score = build_score_from_notes([("la", 76, 4.0)], tempo_bpm=90)  # E5, high
+    result = synthesize(model, score, SynthConfig())
+    audio = np.asarray(result.audio, dtype=np.float64)
+    f0res = estimate_f0(audio, SR, 220)
+    voiced = f0res.f0[f0res.vuv > 0.5]
+    assert voiced.size > 50
+    pitch = float(np.median(voiced))
+
+    power = np.abs(_stft(audio, 2048, 441)) ** 2
+    mean = power.mean(axis=0)
+    freqs = np.fft.rfftfreq(2048, 1.0 / SR)
+    harmonics = mean[(freqs >= pitch * 1.5) & (freqs < pitch * 6.0)].sum()
+    total = max(mean.sum(), 1e-30)
+    share = harmonics / total
+    assert share > 0.20, (
+        f"only {100 * share:.0f}% of the energy is in harmonics 1.5-6x f0 "
+        f"(f0={pitch:.0f} Hz) — the note is a bare fundamental, which sounds "
+        "like a buzz rather than a voice"
+    )
+    # ... and it must not have been achieved by turning the top octave to hiss.
+    assert mean[freqs >= 3000.0].sum() / total < 0.10
 
 
 def test_autopitch_strength_is_monotone(trained_voice):

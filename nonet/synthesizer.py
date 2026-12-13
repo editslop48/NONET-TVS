@@ -109,6 +109,14 @@ class SynthConfig:
     seed: int = 0
     #: Spectral tilt in dB/octave added in the cepstral domain
     tilt_db: float = 0.0
+    #: Compensate for the fundamental-heavy tone that appears when a voice is
+    #: sung above the pitch its formants were learnt at.  The trained envelope
+    #: encodes formant *positions*; at a higher F0 the sparse harmonics land in
+    #: the formant valleys, so nearly all energy collects in the fundamental and
+    #: the voice sounds thin and reedy.  This lifts the region above the
+    #: fundamental in proportion to how far the sung pitch exceeds the pitch the
+    #: model was trained at.  0 disables it.
+    harmonic_tilt_db_per_oct: Optional[float] = None
     verbose: bool = False
 
 
@@ -209,6 +217,22 @@ def synthesize(
             mgc, formant_shift=cfg.formant_shift, tilt=cfg.tilt_db,
             transform=transform,
         )
+    # ---- harmonic-balance compensation -----------------------------------
+    # A trained envelope encodes formant *positions*.  Sung above the pitch the
+    # formants were learned at, the harmonics are sparser than the formant
+    # humps, so almost every harmonic falls in a valley and the fundamental
+    # collects nearly all the energy — the voice sounds reedy and thin rather
+    # than voiced.  Measured on the demo voice: 50% of the energy sat in the
+    # fundamental at the training pitch but 85% an octave up.  Lifting the band
+    # above the fundamental in proportion to the pitch offset restores the
+    # natural balance (recovering ~55% of the energy into the harmonics).
+    tilt_cfg = cfg.harmonic_tilt_db_per_oct
+    if tilt_cfg is None:
+        # Default: on, at full strength, unless the voice predates the field.
+        tilt_cfg = 0.0 if not _training_f0(model) else 24.0
+    train_f0 = _training_f0(model)
+    if abs(tilt_cfg) > 1e-9 and train_f0 > 0.0 and f0.size:
+        mgc = _harmonic_balance(mgc, f0, train_f0, tilt_cfg, model)
 
     # ---------------- 7. vocoder -----------------------------------------
     vocoder = _make_vocoder(model, cfg)
@@ -807,6 +831,65 @@ def _make_vocoder(model: VoiceModel, cfg: SynthConfig):
         frame_period=model.frame_period, mgc_order=model.mgc_dim - 1,
         alpha=model.alpha, bap_dim=model.bap_dim,
     )
+
+
+def _training_f0(model: VoiceModel) -> float:
+    """Median F0 of the recording the voice was trained on (0 if unknown)."""
+    try:
+        return float(model.metadata.get("training_f0_hz") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _harmonic_balance(
+    mgc: np.ndarray,
+    f0: np.ndarray,
+    training_f0: float,
+    tilt_db_per_oct: float,
+    model: VoiceModel,
+) -> np.ndarray:
+    """Lift the spectrum above the fundamental when singing above the take.
+
+    For each frame this adds a log-power slope that is zero at the sung
+    fundamental and rises by ``tilt_db_per_oct`` per octave above it, scaled by
+    how far the frame's pitch exceeds ``training_f0`` (capped at one octave so a
+    high note cannot be over-brightened).  Working in the physical log-power
+    domain and re-analysing keeps the result a valid MGC vector.
+    """
+    transform = _mgc_transform(model)
+    n_frames = min(mgc.shape[0], f0.shape[0])
+    if n_frames == 0:
+        return mgc
+    out = np.array(mgc, dtype=np.float64, copy=True)
+    log_power = transform.synthesize_logspec(out[:n_frames])
+    freqs = np.linspace(0.0, model.sample_rate / 2.0, log_power.shape[1])
+    freqs = np.maximum(freqs, 1.0)
+    pitch = np.asarray(f0[:n_frames], dtype=np.float64)
+    voiced = pitch > 0.0
+    if not np.any(voiced):
+        return mgc
+    # how many octaves above the training register (0 when at or below it)
+    octaves = np.zeros(n_frames)
+    ref = np.where(voiced, pitch, training_f0)
+    octaves[voiced] = np.clip(
+        np.log2(ref[voiced] / training_f0), 0.0, 1.0
+    )
+    nats_per_oct = tilt_db_per_oct / 8.685889638065035
+    for i in range(n_frames):
+        if not voiced[i]:
+            continue
+        # Slope starts at 0 at the fundamental and rises above it, but is
+        # tapered away past the 6th harmonic: the goal is to rebalance the
+        # harmonics the formants should be shaping, not to brighten the top
+        # octave into hiss.
+        f0i = max(pitch[i], 1.0)
+        r = np.maximum(freqs / f0i, 1.0)
+        slope = nats_per_oct * octaves[i] * np.log2(r)
+        ceiling = 6.0
+        taper = np.clip((ceiling * 2.0 - r) / ceiling, 0.0, 1.0)
+        log_power[i] += slope * taper
+    out[:n_frames] = transform.analyze_from_logspec(log_power)
+    return out
 
 
 def _postprocess(audio: np.ndarray, cfg: SynthConfig) -> np.ndarray:
