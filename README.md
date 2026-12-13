@@ -324,6 +324,23 @@ buzzy; the GV statistics are stored per stream in the archive.
 **MGC, not raw FFT.** Averaging raw spectral bins inside an HMM state smears
 formants. A 61-dimension warped MGC averages gracefully and inverts cleanly.
 
+**Gain convention.** The cepstrum is fitted to log *power* spectra, so the
+vocoder's amplitude response is `exp(log_power / 2)`. Exponentiating the
+cepstrum directly applies every spectral slope twice, flattening the formants
+into a formant-less buzz — the single most audible defect during development,
+and now pinned by `test_mgc_models_log_power_so_the_amplitude_is_the_square_root`.
+
+**Harmonic balance.** A trained envelope encodes formant *positions*, not a
+pitch-matched source spectrum. Sung above the pitch the voice was trained at,
+the harmonics are sparser than the formant humps, so nearly every harmonic falls
+in a valley and the fundamental collects the energy — the note sounds reedy and
+thin. Measured on the demo voice: 7 % of the energy sat in the harmonics of a
+high note, versus 60 % once compensated. Synthesis therefore lifts the band
+between the fundamental and its 6th harmonic in proportion to how far the sung
+pitch exceeds the take's median F0 (stored as `training_f0_hz` in the archive),
+tapering off above that so the top octave never turns to hiss. Disable with
+`harmonic_tilt_db_per_oct=0`.
+
 **Loudness is modelled, not accidental.** The cepstral DC term swings by tens of
 dB between vowel classes, so applying a raw envelope to a pulse train makes one
 vowel silent and the next deafening. The vocoder treats the cepstrum as a

@@ -209,16 +209,36 @@ class NumpyVocoder:
             # Build the envelope by interpolating harmonic peak *heights* over
             # frequency (in the log domain so peaks stay sharp).
             log_peaks = np.log(np.maximum(peak_vals, 1e-12))
-            env = np.exp(np.interp(freqs, peak_hz, log_peaks,
-                                   left=log_peaks[0], right=log_peaks[-1]))
-            # Where we have no harmonic peak (valleys, above kmax) use env;
-            # on the harmonic lobes keep the measured power.
-            newp = env.copy()
-            for b in peak_bins:
-                lo = max(0, b - lobe)
-                hi = min(n_bins, b + lobe + 1)
-                newp[lo:hi] = power[f, lo:hi]
-            out[f] = newp
+            # Between the first harmonic and DC there is no comb to
+            # interpolate across.  Holding the first peak's height flat to
+            # 0 Hz adds several dB of spurious low-frequency energy (measured
+            # +7 dB below 300 Hz, which darkened the whole voice by ~4 dB/oct).
+            # Extrapolate the measured peak *slope* down to DC instead.
+            if peak_hz.size >= 3:
+                # Fit the low-frequency trend over the first third of the
+                # harmonics; a single adjacent pair is far too noisy (its slope
+                # can be tens of dB per kHz) but a least-squares trend across
+                # several peaks is a stable estimate of the spectral envelope's
+                # tilt at DC.
+                k = max(3, peak_hz.size // 3)
+                decay = float(np.polyfit(peak_hz[:k], log_peaks[:k], 1)[0])
+                decay = float(np.clip(decay, -2.0e-3, 2.0e-3))
+            else:
+                decay = 0.0
+            env = np.exp(np.interp(freqs, peak_hz, log_peaks, left=log_peaks[0],
+                                   right=log_peaks[-1]))
+            below = freqs < peak_hz[0]
+            env[below] = np.exp(log_peaks[0] + decay * (freqs[below] - peak_hz[0]))
+            # Use the interpolated envelope EVERYWHERE, including on the
+            # harmonic lobes.  Keeping the raw lobe values leaves a comb with
+            # deep valleys in the spectrum handed to the cepstral fit, and a
+            # 61-coefficient cepstrum cannot represent a 220 Hz comb — it
+            # reproduces the comb's mean level instead of its peaks (measured
+            # 35 dB flat across a region where the peaks are at 31 dB).  That
+            # both loses the formant structure and leaves the output far too
+            # dark.  Fitting the smooth envelope is the whole point of
+            # de-rippling.
+            out[f] = env
         return out
 
     # ------------------------------------------------------------- synthesis
@@ -364,30 +384,30 @@ class NumpyVocoder:
         spec = np.fft.rfft(frames, axis=1)
 
         transform = self._mgc_transform_for(mgc.shape[1])
-        log_env = transform.synthesize_logspec(mgc)  # (n_frames_env, n_bins)
-        # ---- spectral envelope conditioning ---------------------------------
-        # A truncated cepstrum reconstructs an envelope whose *shape* is right
-        # but whose absolute level is arbitrary: the DC / very-low-quefrency
-        # terms carry the whole spectral tilt, so log_env[0] can sit 10+ nats
-        # above the formant band.  Applied literally that blasts the impulse
-        # train's DC (the source of the near-silent stretches seen during
-        # development) and makes loudness depend on vowel identity.  The
-        # classical fix, used by every source-filter vocoder, is to treat the
-        # cepstrum as a *shape*:
-        #   * subtract the per-frame median level (a formant-band anchor),
-        #   * clamp the dynamic range to a physically sensible window,
-        #   * then re-apply the absolute level the acoustic model predicts,
-        #     exp(c0), as a plain scalar gain.
-        env = log_env - np.median(log_env[:, 1:], axis=1, keepdims=True)
-        # 60 dB below the median is silence; +18 dB is the realistic maximum
-        # boost of a resonance over the frame's median level.
-        lo, hi = -60.0 / 8.685889638065035, 18.0 / 8.685889638065035
-        env = np.clip(env, lo, hi)
-        mag = np.exp(env)
-        # Anchor the mean magnitude of the formant band to exp(c0).
-        band_power = np.mean(np.exp(2.0 * env[:, 1:]), axis=1, keepdims=True)
+        # ---- amplitude response of the vocal-tract filter ------------------
+        # The cepstrum is fitted to *log power* spectra (see MGCTransform), so
+        # the amplitude response is exp(log_power / 2) = exp(0.5 * cepstrum).
+        # Getting this wrong by the factor of two is the difference between a
+        # voice and a wasp: exp(log_power) applies every spectral slope twice,
+        # which flattens the formants and renders a dark vowel as a low buzz.
+        #
+        # Two further conditioning steps are genuinely needed:
+        #   * the DC and first two bins carry no vocal-tract information but can
+        #     sit tens of nats above the formant band, blasting an impulse
+        #     train's DC — mirror bin 3 into them;
+        #   * the mean power must equal the level the acoustic model predicts,
+        #     exp(2*c0), because MLPG and GV are linear on power, not on
+        #     amplitude.
+        log_power = transform.synthesize_logspec(mgc)  # (n_frames_env, n_bins)
+        clean = log_power.copy()
+        clean[:, :3] = clean[:, 3:4]
+        amp = np.exp(0.5 * clean)
+        mean_power = np.mean(amp * amp, axis=1, keepdims=True)
         target_power = np.exp(2.0 * np.asarray(mgc[:, 0], dtype=np.float64))[:, None]
-        mag = mag * np.sqrt(target_power / np.maximum(band_power, 1e-30))
+        amp = amp * np.sqrt(target_power / np.maximum(mean_power, 1e-30))
+        # Anti-aliasing: a delta train has energy up to Nyquist, so roll the
+        # top 5 % of the band off smoothly (cosine taper).
+        mag = amp * self._aa_taper[None, :]
         # Map each STFT frame onto an envelope frame (nearest, with edge clamp).
         env_idx = np.clip(
             np.round((np.arange(n_spec) * hop - self.n_fft // 2) / hop).astype(int),

@@ -372,11 +372,18 @@ def train_voice(
         )
 
     report.elapsed_sec = time.time() - t0
+    # The pitch register the formants were learned at.  Synthesis uses it to
+    # compensate the harmonic balance when a melody is sung above it: at a
+    # higher F0 the harmonics are sparser than the formants, so without this
+    # the fundamental swallows the spectrum and the voice sounds reedy.
+    _voiced = f0[(vuv > 0.5) & (f0 > 50.0)]
+    training_f0 = float(np.median(_voiced)) if _voiced.size else 0.0
     model.metadata.update({
         "trained_at": model.metadata.get("trained_at"),
         "training": report.to_dict(),
         "n_frames": n_frames,
         "backend": backend_name,
+        "training_f0_hz": round(training_f0, 2),
     })
     progress("serializing .nonet", 0.94)
     out = save_nonet(out_path, model)
